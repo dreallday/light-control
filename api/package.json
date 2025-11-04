@@ -1,0 +1,19 @@
+{
+  "name": "kasa-bulb-api",
+  "version": "1.0.0",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "lint": "npx standard --fix"
+  },
+  "dependencies": {
+    "@koa/router": "^12.0.2",
+    "koa": "^2.16.3",
+    "koa-bodyparser": "^4.4.1",
+    "tplink-smarthome-api": "^5.0.0"
+  },
+  "devDependencies": {
+    "standard": "^17.1.2"
+  }
+}

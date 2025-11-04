@@ -1,0 +1,24 @@
+version: "3.9"
+
+services:
+  api:
+    build:
+      context: ./api
+    network_mode: host # host network so UDP broadcast discovery reaches LAN
+    environment:
+      NODE_ENV: production
+      DISCOVERY_TIMEOUT_MS: 7000
+      REQUEST_TIMEOUT_MS: 4000
+      PORT: 3511
+    restart: unless-stopped
+    # Note: with host networking, 'ports' is not used and API is on host:3001
+
+  web:
+    build:
+      context: ./web
+    ports:
+      - "3510:80"
+    restart: unless-stopped
+    # Allow nginx to reach the host network API via host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
