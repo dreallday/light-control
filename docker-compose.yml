@@ -7,7 +7,7 @@ services:
     network_mode: host # host network so UDP broadcast discovery reaches LAN
     environment:
       NODE_ENV: production
-      DISCOVERY_TIMEOUT_MS: 7000
+      DISCOVERY_TIMEOUT_MS: 10000
       REQUEST_TIMEOUT_MS: 4000
       PORT: 3511
     restart: unless-stopped

@@ -21,13 +21,13 @@ const DISCOVERY_TIMEOUT_MS = Number(process.env.DISCOVERY_TIMEOUT_MS || 30000)
 const client = new Client({ transport: 'tcp' }) // default is fine; tcp faster than udp for direct host
 
 const logEvent = (eventName = 'unknown', device, state) => {
-    const stateString = state != null ? util.inspect(state) : ''
+  const stateString = state != null ? util.inspect(state) : ''
 
-    let logString = `${new Date().toISOString()} ${eventName}`
-    logString += device ? ` ${device?.model} ${device?.host}:${device?.port}` : ''
-    logString += ` ${stateString}`
+  let logString = `${new Date().toISOString()} ${eventName}`
+  logString += device ? ` ${device?.model} ${device?.host}:${device?.port}` : ''
+  logString += ` ${stateString}`
 
-    console.log(logString)
+  console.log(logString)
 }
 // client.on('device-new', (device) => {
 //   logEvent('device-new', device)
@@ -87,7 +87,7 @@ const logEvent = (eventName = 'unknown', device, state) => {
 // })
 
 client.on('bulb-online', (device) => {
-    logEvent('bulb-online', device)
+  logEvent('bulb-online', device)
 })
 
 const app = new Koa()
@@ -96,85 +96,84 @@ const router = new Router()
 // dynamic bulb registry
 
 // ---- discover bulbs on startup ----
-async function discoverBulbs() {
-    logEvent('discovery', null, `🔍 Starting Kasa device discovery for ${DISCOVERY_TIMEOUT_MS}ms...`)
-    return new Promise((resolve) => {
-        const found = new Map()
+async function discoverBulbs () {
+  logEvent('discovery', null, `🔍 Starting Kasa device discovery for ${DISCOVERY_TIMEOUT_MS}ms...`)
+  return new Promise((resolve) => {
+    const found = new Map()
 
-        client.startDiscovery().on('bulb-new', (device) => {
-            if (device.lighting) {
-                found.set(device.host, device)
-                logEvent('bulb-new', device, `💡 Found bulb: ${device.alias} @ ${device.host}`)
-            } else {
-                logEvent('bulb-new', device, `⚙️  Skipping non-light device: ${device.alias || device.model}`)
-            }
-        });
-
-        setTimeout(() => {
-            client.stopDiscovery()
-            BULB_HOSTS = found
-            logEvent('bulb-new', null, `✅ Discovery complete. Found ${BULB_HOSTS.size} bulbs.`)
-            resolve(found)
-        }, DISCOVERY_TIMEOUT_MS)
+    client.startDiscovery().on('bulb-new', (device) => {
+      if (device.lighting) {
+        found.set(device.host, device)
+        logEvent('bulb-new', device, `💡 Found bulb: ${device.alias} @ ${device.host}`)
+      } else {
+        logEvent('bulb-new', device, `⚙️  Skipping non-light device: ${device.alias || device.model}`)
+      }
     })
+
+    setTimeout(() => {
+      client.stopDiscovery()
+      BULB_HOSTS = found
+      logEvent('bulb-new', null, `✅ Discovery complete. Found ${BULB_HOSTS.size} bulbs.`)
+      resolve(found)
+    }, DISCOVERY_TIMEOUT_MS)
+  })
 }
 // ---- simple validator for LightState ----
-function validateLightState(input) {
-    if (input == null || typeof input !== 'object') {
-        return 'Body must be a JSON object.'
+function validateLightState (input) {
+  if (input == null || typeof input !== 'object') {
+    return 'Body must be a JSON object.'
+  }
+  const allowedKeys = new Set([
+    'on_off', 'hue', 'saturation', 'brightness', 'color_temp', 'transition_period'
+  ])
+  for (const k of Object.keys(input)) {
+    if (!allowedKeys.has(k)) {
+      return `Unknown key: ${k}. Allowed keys: ${[...allowedKeys].join(', ')}`
     }
-    const allowedKeys = new Set([
-        'on_off', 'hue', 'saturation', 'brightness', 'color_temp', 'transition_period'
-    ])
-    for (const k of Object.keys(input)) {
-        if (!allowedKeys.has(k)) {
-            return `Unknown key: ${k}. Allowed keys: ${[...allowedKeys].join(', ')}`
-        }
-    }
+  }
 
-    // Range checks (only if provided)
-    if ('on_off' in input && ![0, 1].includes(input.on_off)) return 'on_off must be 0 or 1'
-    if ('hue' in input && !(Number.isInteger(input.hue) && input.hue >= 0 && input.hue <= 360)) return 'hue must be an integer 0–360'
-    if ('saturation' in input && !(Number.isInteger(input.saturation) && input.saturation >= 0 && input.saturation <= 100)) return 'saturation must be an integer 0–100'
-    if ('brightness' in input && !(Number.isInteger(input.brightness) && input.brightness >= 1 && input.brightness <= 100)) return 'brightness must be an integer 1–100'
-    if ('color_temp' in input && !(Number.isInteger(input.color_temp) && (input.color_temp === 0 || (input.color_temp >= 2500 && input.color_temp <= 9000)))) {
-        return 'color_temp must be an integer in kelvin (e.g., 2500–9000)'
-    }
-    if ('transition_period' in input && !(Number.isInteger(input.transition_period) && input.transition_period >= 0)) {
-        return 'transition_period must be a non-negative integer (ms)'
-    }
-    return null
+  // Range checks (only if provided)
+  if ('on_off' in input && ![0, 1].includes(input.on_off)) return 'on_off must be 0 or 1'
+  if ('hue' in input && !(Number.isInteger(input.hue) && input.hue >= 0 && input.hue <= 360)) return 'hue must be an integer 0–360'
+  if ('saturation' in input && !(Number.isInteger(input.saturation) && input.saturation >= 0 && input.saturation <= 100)) return 'saturation must be an integer 0–100'
+  if ('brightness' in input && !(Number.isInteger(input.brightness) && input.brightness >= 1 && input.brightness <= 100)) return 'brightness must be an integer 1–100'
+  if ('color_temp' in input && !(Number.isInteger(input.color_temp) && (input.color_temp === 0 || (input.color_temp >= 2500 && input.color_temp <= 9000)))) {
+    return 'color_temp must be an integer in kelvin (e.g., 2500–9000)'
+  }
+  if ('transition_period' in input && !(Number.isInteger(input.transition_period) && input.transition_period >= 0)) {
+    return 'transition_period must be a non-negative integer (ms)'
+  }
+  return null
 }
 
 // Utility: per-host timeout wrapper
-function withTimeout(promise, ms, label = 'operation') {
-    let t
-    const timeout = new Promise((_, reject) => {
-        t = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
-    })
-    return Promise.race([
-        promise.finally(() => clearTimeout(t)),
-        timeout
-    ])
+function withTimeout (promise, ms, label = 'operation') {
+  let t
+  const timeout = new Promise((_, reject) => {
+    t = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
+  })
+  return Promise.race([
+    promise.finally(() => clearTimeout(t)),
+    timeout
+  ])
 }
 
 // Core action: set light state on a single device if it has lighting
-async function setLightStateOnHost(host, desiredState) {
-    const device = await withTimeout(client.getDevice({ host }), REQUEST_TIMEOUT_MS, `getDevice(${host})`)
-    const { alias } = await device.getSysInfo()
-    // Filter: only bulbs (devices that expose .lighting)
-    if (!device.lighting || typeof device.lighting.setLightState !== 'function') {
-        throw new Error(`Device at ${host} is not a supported light (no lighting interface).`)
-    }
+async function setLightStateOnHost (host, desiredState) {
+  const device = await withTimeout(client.getDevice({ host }), REQUEST_TIMEOUT_MS, `getDevice(${host})`)
+  // Filter: only bulbs (devices that expose .lighting)
+  if (!device.lighting || typeof device.lighting.setLightState !== 'function') {
+    throw new Error(`Device at ${host} is not a supported light (no lighting interface).`)
+  }
 
-    // Apply
-    const result = await withTimeout(
-        device.lighting.setLightState(desiredState),
-        REQUEST_TIMEOUT_MS,
+  // Apply
+  const result = await withTimeout(
+    device.lighting.setLightState(desiredState),
+    REQUEST_TIMEOUT_MS,
         `setLightState(${host})`
-    )
+  )
 
-    return { host: alias, ok: true, result }
+  return { host: device.alias, ok: true, result }
 }
 
 /**
@@ -186,56 +185,56 @@ async function setLightStateOnHost(host, desiredState) {
  */
 
 const run = async (ctx) => {
-    const body = ctx.request.body || {}
+  const body = ctx.request.body || {}
 
-    // Provide sensible defaults:
-    // - Turn on unless user explicitly sets on_off
-    // - If user sets hue without saturation/brightness, give strong saturation and keep existing brightness
-    const defaults = {
-        transition_period: 500,
-        color_temp: 0
+  // Provide sensible defaults:
+  // - Turn on unless user explicitly sets on_off
+  // - If user sets hue without saturation/brightness, give strong saturation and keep existing brightness
+  const defaults = {
+    transition_period: 500,
+    color_temp: 0
+  }
+  if (!('on_off' in body)) defaults.on_off = 1
+
+  // Build final state
+  const desired = { ...defaults, ...body }
+
+  const err = validateLightState(desired)
+  if (err) {
+    ctx.status = 400
+    ctx.body = { error: err }
+    return
+  }
+
+  // If user provided hue but not saturation, default saturation to 100 (vivid color)
+  if ('hue' in desired && !('saturation' in desired)) {
+    desired.saturation = 100
+  }
+
+  logEvent('set-desired', null, desired)
+  // Apply to all
+  const tasks = Array.from(BULB_HOSTS.keys()).map(async (host) => {
+    try {
+      return await setLightStateOnHost(host, desired)
+    } catch (e) {
+      return { host, ok: false, error: e.message || String(e) }
     }
-    if (!('on_off' in body)) defaults.on_off = 1
+  })
 
-    // Build final state
-    const desired = { ...defaults, ...body }
+  const results = await Promise.allSettled(tasks)
+  const flat = results.map(r => (r.status === 'fulfilled' ? r.value : r.reason))
 
-    const err = validateLightState(desired)
-    if (err) {
-        ctx.status = 400
-        ctx.body = { error: err }
-        return
-    }
+  const summary = {
+    requestedState: desired,
+    results: flat,
+    successCount: flat.filter(x => x.ok).length,
+    total: Array.from(BULB_HOSTS.keys()).length
+  }
 
-    // If user provided hue but not saturation, default saturation to 100 (vivid color)
-    if ('hue' in desired && !('saturation' in desired)) {
-        desired.saturation = 100
-    }
-
-    console.log(JSON.stringify(desired, null, 2));
-    // Apply to all
-    const tasks = Array.from(BULB_HOSTS.keys()).map(async (host) => {
-        try {
-            return await setLightStateOnHost(host, desired)
-        } catch (e) {
-            return { host, ok: false, error: e.message || String(e) }
-        }
-    })
-
-    const results = await Promise.allSettled(tasks)
-    const flat = results.map(r => (r.status === 'fulfilled' ? r.value : r.reason))
-
-    const summary = {
-        requestedState: desired,
-        results: flat,
-        successCount: flat.filter(x => x.ok).length,
-        total: Array.from(BULB_HOSTS.keys()).length
-    }
-
-    // If any failed, mark 207 Multi-Status; else 200
-    const anyFailed = summary.successCount !== summary.total
-    ctx.status = anyFailed ? 207 : 200
-    ctx.body = summary
+  // If any failed, mark 207 Multi-Status; else 200
+  const anyFailed = summary.successCount !== summary.total
+  ctx.status = anyFailed ? 207 : 200
+  ctx.body = summary
 }
 
 router.post('/lights/state', run)
@@ -245,7 +244,7 @@ router.post('/lights/state', run)
 // })
 
 router.get('/health', (ctx) => {
-    ctx.body = { status: 'ok', bulbs: Array.from(BULB_HOSTS.keys()).length }
+  ctx.body = { status: 'ok', bulbs: Array.from(BULB_HOSTS.keys()).length }
 })
 
 app.use(bodyParser())
@@ -253,6 +252,6 @@ app.use(router.routes()).use(router.allowedMethods());
 
 // ---- startup ----
 (async () => {
-    await discoverBulbs()
-    app.listen(PORT, () => console.log(`🚀 Kasa Bulb API running on http://localhost:${PORT}`))
+  await discoverBulbs()
+  app.listen(PORT, () => console.log(`🚀 Kasa Bulb API running on http://localhost:${PORT}`))
 })()
