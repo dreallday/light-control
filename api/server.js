@@ -18,10 +18,12 @@ let BULB_HOSTS = new Map() // key: host, value: device instance
 const PORT = process.env.PORT || 3001
 const REQUEST_TIMEOUT_MS = Number(process.env.REQUEST_TIMEOUT_MS || 4000)
 const DISCOVERY_TIMEOUT_MS = Number(process.env.DISCOVERY_TIMEOUT_MS || 30000)
+const PERIODIC_DISCOVERY_TIMEOUT_MS = Number(process.env.REDISCOVERY_TIMEOUT_MS || 900000)
+
 const client = new Client({ transport: 'tcp' }) // default is fine; tcp faster than udp for direct host
 
 const logEvent = (eventName = 'unknown', device, state) => {
-  const stateString = state != null ? util.inspect(state) : ''
+  const stateString = state != null ? typeof state !== 'object' ? util.inspect(state) : JSON.stringify(state, null, 2) : ''
 
   let logString = `${new Date().toISOString()} ${eventName}`
   logString += device ? ` ${device?.model} ${device?.host}:${device?.port}` : ''
@@ -29,6 +31,7 @@ const logEvent = (eventName = 'unknown', device, state) => {
 
   console.log(logString)
 }
+
 // client.on('device-new', (device) => {
 //   logEvent('device-new', device)
 
@@ -52,9 +55,9 @@ const logEvent = (eventName = 'unknown', device, state) => {
 //   device.on('power-off', () => {
 //     logEvent('power-off', device)
 //   })
-//   device.on('power-update', (powerOn) => {
-//     logEvent('power-update', device, powerOn)
-//   })
+//   // device.on('power-update', (powerOn) => {
+//   //   logEvent('power-update', device, powerOn)
+//   // })
 //   device.on('in-use', () => {
 //     logEvent('in-use', device)
 //   })
@@ -79,6 +82,7 @@ const logEvent = (eventName = 'unknown', device, state) => {
 //     logEvent('lightstate-update', device, lightstate)
 //   })
 // })
+
 // client.on('device-online', (device) => {
 //   logEvent('device-online', device)
 // })
@@ -86,9 +90,9 @@ const logEvent = (eventName = 'unknown', device, state) => {
 //   logEvent('device-offline', device)
 // })
 
-client.on('bulb-online', (device) => {
-  logEvent('bulb-online', device)
-})
+// client.on('bulb-online', (device) => {
+//   logEvent('bulb-online', device)
+// })
 
 const app = new Koa()
 const router = new Router()
@@ -96,14 +100,13 @@ const router = new Router()
 // dynamic bulb registry
 
 // ---- discover bulbs on startup ----
-async function discoverBulbs () {
+const discoverBulbs = async () => {
   logEvent('discovery', null, `🔍 Starting Kasa device discovery for ${DISCOVERY_TIMEOUT_MS}ms...`)
   return new Promise((resolve) => {
-    const found = new Map()
 
     client.startDiscovery().on('bulb-new', (device) => {
       if (device.lighting) {
-        found.set(device.host, device)
+        BULB_HOSTS.set(device.host, device)
         logEvent('bulb-new', device, `💡 Found bulb: ${device.alias} @ ${device.host}`)
       } else {
         logEvent('bulb-new', device, `⚙️  Skipping non-light device: ${device.alias || device.model}`)
@@ -112,14 +115,14 @@ async function discoverBulbs () {
 
     setTimeout(() => {
       client.stopDiscovery()
-      BULB_HOSTS = found
       logEvent('bulb-new', null, `✅ Discovery complete. Found ${BULB_HOSTS.size} bulbs.`)
-      resolve(found)
+      resolve(BULB_HOSTS)
     }, DISCOVERY_TIMEOUT_MS)
   })
 }
+
 // ---- simple validator for LightState ----
-function validateLightState (input) {
+const validateLightState = (input) => {
   if (input == null || typeof input !== 'object') {
     return 'Body must be a JSON object.'
   }
@@ -147,7 +150,7 @@ function validateLightState (input) {
 }
 
 // Utility: per-host timeout wrapper
-function withTimeout (promise, ms, label = 'operation') {
+const withTimeout = (promise, ms, label = 'operation') => {
   let t
   const timeout = new Promise((_, reject) => {
     t = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
@@ -159,7 +162,7 @@ function withTimeout (promise, ms, label = 'operation') {
 }
 
 // Core action: set light state on a single device if it has lighting
-async function setLightStateOnHost (host, desiredState) {
+const setLightStateOnHost = async (host, desiredState) => {
   const device = await withTimeout(client.getDevice({ host }), REQUEST_TIMEOUT_MS, `getDevice(${host})`)
   // Filter: only bulbs (devices that expose .lighting)
   if (!device.lighting || typeof device.lighting.setLightState !== 'function') {
@@ -170,7 +173,7 @@ async function setLightStateOnHost (host, desiredState) {
   const result = await withTimeout(
     device.lighting.setLightState(desiredState),
     REQUEST_TIMEOUT_MS,
-        `setLightState(${host})`
+    `setLightState(${host})`
   )
 
   return { host: device.alias, ok: true, result }
@@ -184,7 +187,7 @@ async function setLightStateOnHost (host, desiredState) {
  * Behavior: Applies state to all bulbs in BULB_HOSTS
  */
 
-const run = async (ctx) => {
+const setDesired = async (ctx) => {
   const body = ctx.request.body || {}
 
   // Provide sensible defaults:
@@ -211,7 +214,7 @@ const run = async (ctx) => {
     desired.saturation = 100
   }
 
-  logEvent('set-desired', null, desired)
+  logEvent("set-desired", null, desired)
   // Apply to all
   const tasks = Array.from(BULB_HOSTS.keys()).map(async (host) => {
     try {
@@ -237,21 +240,25 @@ const run = async (ctx) => {
   ctx.body = summary
 }
 
-router.post('/lights/state', run)
-
-// router.get('/api/health', (ctx) => {
-//     ctx.body = { status: 'ok', bulbs: BULB_HOSTS.length }
-// })
-
-router.get('/health', (ctx) => {
+const health = (ctx) => {
   ctx.body = { status: 'ok', bulbs: Array.from(BULB_HOSTS.keys()).length }
-})
+}
+
+router.post('/lights/state', setDesired)
+router.get('/health', health)
 
 app.use(bodyParser())
 app.use(router.routes()).use(router.allowedMethods());
 
+
+
+
 // ---- startup ----
 (async () => {
+  setInterval(async () => {
+    logEvent('periodic-discovery', null, '⏱ Running periodic bulb discovery...')
+    await discoverBulbs()
+  }, PERIODIC_DISCOVERY_TIMEOUT_MS)
   await discoverBulbs()
   app.listen(PORT, () => console.log(`🚀 Kasa Bulb API running on http://localhost:${PORT}`))
 })()
